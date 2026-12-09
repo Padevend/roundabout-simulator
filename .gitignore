@@ -1,0 +1,54 @@
+# Build directories & CMake
+build/
+out/
+cmake-build-*/
+.cmake/
+CMakeCache.txt
+CMakeFiles/
+CMakeScripts/
+Testing/
+Makefile
+cmake_install.cmake
+compile_commands.json
+install_manifest.txt
+
+# Compiled objects & binaries
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.exe
+rond_point
+rb_tests
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+Makefile
+cmake_install.cmake
+compile_commands.json
+install_manifest.txt
+
+# Compiled objects & binaries
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.exe
+rond_point
+rb_tests
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store

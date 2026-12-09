@@ -13,36 +13,50 @@ struct Color {
     std::uint8_t a = 255;
 };
 
-// Source unique des couleurs de l'interface (véhicules, feux, décors, panneaux).
+// Source unique des couleurs (carrefour réaliste et interface verre dépoli sombre).
 struct Palette {
-    // Décors (inspirés de la vue de dessus de référence)
-    static constexpr Color kGrass{72, 118, 56, 255};
-    static constexpr Color kGrassAccent{62, 104, 48, 255};
-    static constexpr Color kIslandGrass{78, 128, 60, 255};
-    static constexpr Color kSidewalk{198, 195, 186, 255};
-    static constexpr Color kCurb{158, 154, 146, 255};
-    static constexpr Color kAsphalt{66, 68, 74, 255};
-    static constexpr Color kAsphaltDark{54, 56, 62, 255};
-    static constexpr Color kMarkingWhite{232, 232, 226, 255};
-    static constexpr Color kCrosswalkWhite{242, 242, 238, 255};
-    static constexpr Color kTreeShadow{36, 58, 30, 120};
-    static constexpr Color kTreeDark{42, 86, 36, 255};
-    static constexpr Color kTreeLight{68, 122, 52, 255};
-    static constexpr Color kFountainRim{195, 170, 130, 255};
-    static constexpr Color kFountainWater{86, 138, 162, 255};
+    // Décors naturels et voirie (inspirés de la vue de dessus de référence)
+    static constexpr Color kGrass{76, 108, 46, 255};
+    static constexpr Color kGrassDark{58, 86, 36, 255};
+    static constexpr Color kIslandGrass{82, 118, 52, 255};
+    static constexpr Color kSidewalk{202, 196, 184, 255};
+    static constexpr Color kSidewalkBorder{162, 156, 144, 255};
+    static constexpr Color kCurb{142, 138, 130, 255};
+    static constexpr Color kAsphalt{76, 75, 74, 255};
+    static constexpr Color kAsphaltEdge{58, 57, 56, 255};
+    static constexpr Color kAsphaltDark{42, 42, 44, 255};
+    static constexpr Color kTireWear{58, 57, 56, 70};
+    static constexpr Color kMarkingWhite{238, 236, 228, 215};
+    static constexpr Color kCrosswalkWhite{244, 242, 236, 240};
+
+    // Végétation et ombres portées (soleil haut-gauche)
+    static constexpr Color kTreeShadow{22, 34, 18, 95};
+    static constexpr Color kTreeDark{38, 72, 28, 255};
+    static constexpr Color kTreeMid{58, 98, 38, 255};
+    static constexpr Color kTreeLight{86, 128, 52, 255};
+    static constexpr Color kFountainRim{206, 174, 128, 255};
+    static constexpr Color kFountainShadow{88, 76, 62, 160};
+    static constexpr Color kFountainWater{78, 128, 152, 255};
+    static constexpr Color kFountainHighlight{144, 194, 214, 185};
 
     // Passages piétons, feux et inhibitions
-    static constexpr Color kCrosswalkPedGreen{46, 204, 113, 255};
-    static constexpr Color kCrosswalkPedRed{214, 69, 65, 255};
-    static constexpr Color kLightGreen{46, 204, 113, 255};
-    static constexpr Color kLightOrange{243, 156, 18, 255};
-    static constexpr Color kLightRed{231, 76, 60, 255};
-    static constexpr Color kInhibitedRed{220, 48, 48, 170};
+    static constexpr Color kCrosswalkPedGreen{52, 211, 122, 245};
+    static constexpr Color kCrosswalkPedRed{220, 72, 68, 215};
+    static constexpr Color kLightGreen{52, 211, 122, 255};
+    static constexpr Color kLightOrange{245, 166, 35, 255};
+    static constexpr Color kLightRed{235, 77, 75, 255};
+    static constexpr Color kInhibitedRed{224, 52, 52, 150};
 
-    // Usagers et états
-    static constexpr Color kVehicleNormal{52, 132, 224, 255};
-    static constexpr Color kVehicleEmergency{226, 48, 48, 255};
-    static constexpr Color kEmergencyHalo{255, 82, 82, 150};
+    // Usagers et véhicules réalistes
+    static constexpr Color kVehicleShadow{12, 14, 18, 135};
+    static constexpr Color kVehicleNormal{52, 136, 232, 255};
+    static constexpr Color kVehicleNormalRoof{82, 160, 244, 255};
+    static constexpr Color kVehicleEmergency{224, 48, 48, 255};
+    static constexpr Color kVehicleEmergencyRoof{244, 78, 78, 255};
+    static constexpr Color kVehicleGlass{28, 38, 52, 240};
+    static constexpr Color kHeadlightGlow{255, 246, 190, 225};
+    static constexpr Color kBrakelightGlow{255, 48, 48, 245};
+    static constexpr Color kEmergencyHalo{255, 82, 82, 135};
     static constexpr Color kTrimPolice{64, 196, 255, 255};
     static constexpr Color kTrimFire{255, 167, 38, 255};
     static constexpr Color kTrimAmbulance{250, 250, 250, 255};
@@ -51,25 +65,34 @@ struct Palette {
     // Contours d'attente et interblocage
     static constexpr Color kOutlineNoCredit{245, 130, 32, 255};
     static constexpr Color kOutlineWaiting{245, 208, 42, 255};
-    static constexpr Color kDeadlockPulseDark{128, 18, 24, 255};
-    static constexpr Color kDeadlockPulseBright{255, 64, 64, 255};
+    static constexpr Color kDeadlockPulseDark{132, 20, 26, 255};
+    static constexpr Color kDeadlockPulseBright{255, 68, 68, 255};
 
-    // Crédits et interface
-    static constexpr Color kCreditNormal{52, 152, 219, 255};
-    static constexpr Color kCreditReserved{231, 76, 60, 255};
-    static constexpr Color kCreditEmpty{60, 66, 76, 255};
+    // Crédits
+    static constexpr Color kCreditNormal{114, 137, 255, 255};
+    static constexpr Color kCreditReserved{240, 84, 84, 255};
+    static constexpr Color kCreditEmpty{255, 255, 255, 26};
 
-    static constexpr Color kPanelBg{24, 28, 36, 255};
-    static constexpr Color kCardBg{34, 39, 50, 255};
-    static constexpr Color kBorder{64, 72, 88, 255};
-    static constexpr Color kButtonBg{52, 60, 76, 255};
-    static constexpr Color kButtonActive{56, 124, 200, 255};
-    static constexpr Color kTextPrimary{236, 240, 246, 255};
-    static constexpr Color kTextMuted{160, 170, 185, 255};
-    static constexpr Color kStatusOk{46, 204, 113, 255};
-    static constexpr Color kStatusKo{231, 76, 60, 255};
+    // Interface verre dépoli sombre (style macOS / Explorer moderne)
+    static constexpr Color kOverlayShadow{0, 0, 0, 130};
+    static constexpr Color kPanelGlass{18, 19, 24, 218};
+    static constexpr Color kPanelTopTint{255, 255, 255, 10};
+    static constexpr Color kCardGlass{255, 255, 255, 11};
+    static constexpr Color kCardSubtle{255, 255, 255, 16};
+    static constexpr Color kGlassBorder{255, 255, 255, 34};
+    static constexpr Color kCardBorder{255, 255, 255, 22};
+    static constexpr Color kDivider{255, 255, 255, 16};
+    static constexpr Color kButtonBg{255, 255, 255, 14};
+    static constexpr Color kButtonHover{255, 255, 255, 28};
+    static constexpr Color kButtonActive{112, 124, 255, 76};
+    static constexpr Color kButtonActiveBorder{148, 160, 255, 185};
+    static constexpr Color kAccentBlue{132, 146, 255, 255};
+    static constexpr Color kTextPrimary{245, 246, 250, 248};
+    static constexpr Color kTextMuted{168, 174, 188, 220};
+    static constexpr Color kTextSection{146, 152, 166, 200};
+    static constexpr Color kStatusOk{68, 214, 134, 255};
+    static constexpr Color kStatusKo{242, 86, 86, 255};
 
-    // Couleur distincte par branche destination (paramétrique en n).
     static Color branchDestinationColor(int branch, int branchCount) {
         const int n = std::max(1, branchCount);
         const float hue = (360.0f * static_cast<float>((branch % n + n) % n)) / static_cast<float>(n);

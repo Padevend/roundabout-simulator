@@ -21,9 +21,8 @@ namespace ui {
 
 namespace {
 
-constexpr int kInitialWindowWidth = 1360;
-constexpr int kInitialWindowHeight = 860;
-constexpr int kSidePanelWidth = 390;
+constexpr int kInitialWindowWidth = 1440;
+constexpr int kInitialWindowHeight = 900;
 
 TTF_Font* openFirstAvailableFont(int ptSize) {
     const std::vector<const char*> candidates = {
@@ -91,6 +90,7 @@ int Application::run() {
         return 1;
     }
 
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     SDL_Window* window = SDL_CreateWindow(
         "Simulateur rond-point a n branches",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -110,61 +110,68 @@ int Application::run() {
     }
 
     TTF_Font* fontSmall = openFirstAvailableFont(12);
-    TTF_Font* fontRegular = openFirstAvailableFont(14);
-    const TextRenderer text(sdlRenderer, fontSmall, fontRegular);
+    TTF_Font* fontRegular = openFirstAvailableFont(13);
+    TTF_Font* fontTitle = openFirstAvailableFont(15);
 
-    RoundaboutLayout layout;
-    Renderer sceneRenderer;
-    Panels panels;
+    {
+        const TextRenderer text(sdlRenderer, fontSmall, fontRegular, fontTitle);
+        RoundaboutLayout layout;
+        Renderer sceneRenderer;
+        Panels panels;
 
-    bool running = true;
-    std::uint64_t lastTicks = SDL_GetTicks64();
-    double animClock = 0.0;
+        bool running = true;
+        std::uint64_t lastTicks = SDL_GetTicks64();
+        double animClock = 0.0;
 
-    while (running) {
-        const std::uint64_t nowTicks = SDL_GetTicks64();
-        const double realDt = static_cast<double>(nowTicks - lastTicks) / 1000.0;
-        lastTicks = nowTicks;
-        animClock += realDt;
+        while (running) {
+            const std::uint64_t nowTicks = SDL_GetTicks64();
+            const double realDt = static_cast<double>(nowTicks - lastTicks) / 1000.0;
+            lastTicks = nowTicks;
+            animClock += realDt;
 
-        int winW = kInitialWindowWidth;
-        int winH = kInitialWindowHeight;
-        SDL_GetWindowSize(window, &winW, &winH);
-        const int canvasW = std::max(300, winW - kSidePanelWidth);
-        const auto& snapBefore = repository_.latest();
-        panels.layout(canvasW, winW - canvasW, winH, snapBefore);
+            int winW = kInitialWindowWidth;
+            int winH = kInitialWindowHeight;
+            SDL_GetWindowSize(window, &winW, &winH);
+            panels.layout(winH, repository_.latest());
 
-        SDL_Event ev;
-        while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_QUIT) {
-                running = false;
-            } else if (ev.type == SDL_KEYDOWN) {
-                if (ev.key.keysym.sym == SDLK_ESCAPE) {
+            SDL_Event ev;
+            while (SDL_PollEvent(&ev)) {
+                if (ev.type == SDL_QUIT) {
                     running = false;
-                } else if (const auto cmd = commandFromKey(ev.key.keysym.sym, repository_.latest())) {
-                    controller_.handle(*cmd);
-                }
-            } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-                if (const auto cmd = panels.handleClick(ev.button.x, ev.button.y, repository_.latest())) {
-                    controller_.handle(*cmd);
+                } else if (ev.type == SDL_MOUSEMOTION) {
+                    panels.updateHover(ev.motion.x, ev.motion.y);
+                } else if (ev.type == SDL_MOUSEWHEEL) {
+                    panels.handleScroll(ev.wheel.y, repository_.latest());
+                } else if (ev.type == SDL_KEYDOWN) {
+                    if (ev.key.keysym.sym == SDLK_ESCAPE) {
+                        running = false;
+                    } else if (const auto cmd = commandFromKey(ev.key.keysym.sym, repository_.latest())) {
+                        controller_.handle(*cmd);
+                    }
+                } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+                    if (const auto cmd = panels.handleClick(ev.button.x, ev.button.y, repository_.latest())) {
+                        controller_.handle(*cmd);
+                    }
                 }
             }
+
+            controller_.update(realDt);
+            const auto& snap = repository_.latest();
+            layout.compute(snap.branchCount, static_cast<float>(winW), static_cast<float>(winH),
+                           static_cast<float>(panels.reservedLeftWidth()));
+            panels.layout(winH, snap);
+
+            setDrawColor(sdlRenderer, Palette::kGrass);
+            SDL_RenderClear(sdlRenderer);
+            sceneRenderer.renderScene(sdlRenderer, text, layout, snap, animClock, realDt);
+            panels.draw(sdlRenderer, text, snap);
+            SDL_RenderPresent(sdlRenderer);
         }
-
-        controller_.update(realDt);
-        const auto& snap = repository_.latest();
-        layout.compute(snap.branchCount, static_cast<float>(canvasW), static_cast<float>(winH));
-        panels.layout(canvasW, winW - canvasW, winH, snap);
-
-        setDrawColor(sdlRenderer, Palette::kGrass);
-        SDL_RenderClear(sdlRenderer);
-        sceneRenderer.renderScene(sdlRenderer, text, layout, snap, animClock);
-        panels.draw(sdlRenderer, text, snap);
-        SDL_RenderPresent(sdlRenderer);
     }
 
     if (fontSmall) TTF_CloseFont(fontSmall);
     if (fontRegular) TTF_CloseFont(fontRegular);
+    if (fontTitle) TTF_CloseFont(fontTitle);
     if (sdlRenderer) SDL_DestroyRenderer(sdlRenderer);
     SDL_DestroyWindow(window);
     TTF_Quit();

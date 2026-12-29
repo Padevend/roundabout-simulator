@@ -9,6 +9,14 @@ namespace {
 
 constexpr float kPi = 3.14159265358979323846f;
 
+Vec2 addVec(Vec2 a, Vec2 b) { return Vec2{a.x + b.x, a.y + b.y}; }
+Vec2 subVec(Vec2 a, Vec2 b) { return Vec2{a.x - b.x, a.y - b.y}; }
+Vec2 scaleVec(Vec2 v, float s) { return Vec2{v.x * s, v.y * s}; }
+Vec2 lerpVec(Vec2 a, Vec2 b, float t) {
+    return Vec2{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t};
+}
+float vecLen(Vec2 v) { return std::hypot(v.x, v.y); }
+
 Vec2 evalCubicBezier(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float t) {
     const float u = 1.0f - t;
     const float uu = u * u;
@@ -34,6 +42,37 @@ Vec2 evalCubicBezierTangent(Vec2 p0, Vec2 p1, Vec2 p2, Vec2 p3, float t) {
     };
 }
 
+// Résout l'intersection des rayons p0 + s*d0 et p3 + u*d1 pour un virage C1 sans point d'inflexion.
+Vec2 buildFilletControlIntersection(Vec2 p0, Vec2 t0, Vec2 p3, Vec2 t3, float fallbackFrac) {
+    const Vec2 d0 = t0;
+    const Vec2 d1{-t3.x, -t3.y};
+    const Vec2 dp = subVec(p3, p0);
+    const float det = d1.x * d0.y - d0.x * d1.y;
+    if (std::abs(det) > 1e-4f) {
+        const float s = (d1.x * dp.y - dp.x * d1.y) / det;
+        const float u = (d0.x * dp.y - d0.y * dp.x) / det;
+        const float maxDist = vecLen(dp) * 1.15f;
+        if (s > 1.0f && u > 1.0f && s < maxDist && u < maxDist) {
+            return addVec(p0, scaleVec(d0, s));
+        }
+    }
+    return lerpVec(p0, p3, fallbackFrac);
+}
+
+// Échantillonne une courbe de Bézier cubique en donnant l'angle tangentiel exact.
+VehiclePose sampleBezierPose(Vec2 p0, Vec2 t0, Vec2 p3, Vec2 t3,
+                             float k0, float k1, float t, bool rightSignal) {
+    const Vec2 corner = buildFilletControlIntersection(p0, t0, p3, t3, 0.5f);
+    const Vec2 p1 = lerpVec(p0, corner, k0);
+    const Vec2 p2 = lerpVec(p3, corner, k1);
+    const Vec2 pos = evalCubicBezier(p0, p1, p2, p3, t);
+    Vec2 tan = evalCubicBezierTangent(p0, p1, p2, p3, t);
+    if (vecLen(tan) < 1e-4f) {
+        tan = (t < 0.5f) ? t0 : t3;
+    }
+    return VehiclePose{pos, std::atan2(tan.y, tan.x), rightSignal};
+}
+
 } // namespace
 
 float RoundaboutLayout::branchAngle(int branch, int branchCount) noexcept {
@@ -43,6 +82,28 @@ float RoundaboutLayout::branchAngle(int branch, int branchCount) noexcept {
 
 Vec2 RoundaboutLayout::unitDir(float angleRad) noexcept {
     return Vec2{std::cos(angleRad), -std::sin(angleRad)};
+}
+
+Vec2 RoundaboutLayout::ccwTangent(float angleRad) noexcept {
+    return Vec2{-std::sin(angleRad), -std::cos(angleRad)};
+}
+
+float RoundaboutLayout::entryMergeDelta(float step) const noexcept {
+    const float laneArc = std::asin(std::clamp(laneOffset_ / std::max(1.0f, ringMidRadius_), 0.04f, 0.45f));
+    return std::min(step * 0.25f, laneArc + std::min(step * 0.14f, 0.19f));
+}
+
+float RoundaboutLayout::exitStartDelta(float step) const noexcept {
+    const float laneArc = std::asin(std::clamp(laneOffset_ / std::max(1.0f, ringMidRadius_), 0.04f, 0.45f));
+    return std::min(step * 0.28f, laneArc + std::min(step * 0.18f, 0.24f));
+}
+
+float RoundaboutLayout::exitStorageDist() const noexcept {
+    return (ringOuterRadius_ + crosswalkDist_ - crosswalkWidth_ * 0.65f) * 0.5f;
+}
+
+float RoundaboutLayout::queueFrontDist() const noexcept {
+    return stopDist_ + 13.0f;
 }
 
 void RoundaboutLayout::compute(int branchCount,
@@ -69,7 +130,8 @@ void RoundaboutLayout::compute(int branchCount,
     roadHalfWidth_ = std::clamp(ringWidth * 0.85f, 17.0f, std::max(17.0f, maxChordHalf));
     laneOffset_ = roadHalfWidth_ * 0.48f;
     crosswalkWidth_ = std::clamp(ringWidth * 0.45f, 13.0f, 20.0f);
-    crosswalkDist_ = ringOuterRadius_ + std::max(30.0f, roadHalfWidth_ * 1.15f);
+    crosswalkDist_ = ringOuterRadius_ + std::max(34.0f, roadHalfWidth_ * 1.28f);
+    stopDist_ = crosswalkDist_ + crosswalkWidth_ * 0.6f + 8.0f;
 
     // Routes longues : dépassent toujours le bord de la fenêtre quelle que soit l'orientation.
     branchLength_ = std::hypot(windowWidth_, windowHeight_) + 120.0f;
@@ -88,23 +150,31 @@ void RoundaboutLayout::compute(int branchCount,
         g.dir = dir;
         g.tangent = rightOut;
 
-        const float stopDist = crosswalkDist_ + crosswalkWidth_ * 0.6f + 8.0f;
-        g.entryLaneCenter = Vec2{center_.x + dir.x * stopDist - rightOut.x * laneOffset_,
-                                 center_.y + dir.y * stopDist - rightOut.y * laneOffset_};
-        g.exitLaneCenter = Vec2{center_.x + dir.x * stopDist + rightOut.x * laneOffset_,
-                                center_.y + dir.y * stopDist + rightOut.y * laneOffset_};
+        g.entryLaneCenter = Vec2{center_.x + dir.x * stopDist_ - rightOut.x * laneOffset_,
+                                 center_.y + dir.y * stopDist_ - rightOut.y * laneOffset_};
+        g.exitLaneCenter = Vec2{center_.x + dir.x * stopDist_ + rightOut.x * laneOffset_,
+                                center_.y + dir.y * stopDist_ + rightOut.y * laneOffset_};
         g.crosswalkCenter = Vec2{center_.x + dir.x * crosswalkDist_,
                                  center_.y + dir.y * crosswalkDist_};
-        g.stopLineStart = Vec2{center_.x + dir.x * stopDist - rightOut.x * roadHalfWidth_,
-                               center_.y + dir.y * stopDist - rightOut.y * roadHalfWidth_};
-        g.stopLineEnd = Vec2{center_.x + dir.x * stopDist,
-                             center_.y + dir.y * stopDist};
+        g.stopLineStart = Vec2{center_.x + dir.x * stopDist_ - rightOut.x * roadHalfWidth_,
+                               center_.y + dir.y * stopDist_ - rightOut.y * roadHalfWidth_};
+        g.stopLineEnd = Vec2{center_.x + dir.x * stopDist_,
+                             center_.y + dir.y * stopDist_};
 
-        const float lightOffset = roadHalfWidth_ + 14.0f;
-        g.vehicleLightPos = Vec2{center_.x + dir.x * (stopDist + 6.0f) - rightOut.x * lightOffset,
-                                 center_.y + dir.y * (stopDist + 6.0f) - rightOut.y * lightOffset};
-        g.pedLightPos = Vec2{center_.x + dir.x * crosswalkDist_ + rightOut.x * lightOffset,
-                             center_.y + dir.y * crosswalkDist_ + rightOut.y * lightOffset};
+        // Feu véhicule : sur le trottoir droit de la voie entrante, légèrement en retrait de la ligne d'arrêt.
+        const float vehPoleOff = roadHalfWidth_ + 24.0f;
+        const float vehLightDist = stopDist_ + 11.0f;
+        g.vehiclePolePos = Vec2{center_.x + dir.x * vehLightDist - rightOut.x * vehPoleOff,
+                                center_.y + dir.y * vehLightDist - rightOut.y * vehPoleOff};
+        g.vehicleLightPos = Vec2{center_.x + dir.x * vehLightDist - rightOut.x * (roadHalfWidth_ + 12.0f),
+                                 center_.y + dir.y * vehLightDist - rightOut.y * (roadHalfWidth_ + 12.0f)};
+
+        // Feu piéton : de l'autre côté du passage piéton, bien séparé du feu véhicule.
+        const float pedPoleOff = roadHalfWidth_ + 21.0f;
+        g.pedPolePos = Vec2{center_.x + dir.x * crosswalkDist_ + rightOut.x * pedPoleOff,
+                            center_.y + dir.y * crosswalkDist_ + rightOut.y * pedPoleOff};
+        g.pedLightPos = Vec2{center_.x + dir.x * crosswalkDist_ + rightOut.x * (roadHalfWidth_ + 11.5f),
+                             center_.y + dir.y * crosswalkDist_ + rightOut.y * (roadHalfWidth_ + 11.5f)};
 
         const float triBase = ringOuterRadius_ + 4.0f;
         const float triTip = crosswalkDist_ - crosswalkWidth_ * 0.72f;
@@ -121,77 +191,109 @@ void RoundaboutLayout::compute(int branchCount,
 
 VehiclePose RoundaboutLayout::vehiclePose(const app::VehicleView& v) const {
     const int idx = ((v.locationIndex % branchCount_) + branchCount_) % branchCount_;
+    const int nextIdx = (idx + 1) % branchCount_;
     const auto& br = branches_[static_cast<std::size_t>(idx)];
+    const auto& nextBr = branches_[static_cast<std::size_t>(nextIdx)];
     const float p = static_cast<float>(std::clamp(v.progress, 0.0, 1.0));
     const float step = (2.0f * kPi) / static_cast<float>(branchCount_);
+    const float qFront = queueFrontDist();
 
     if (v.phase == app::VehiclePhaseView::Approaching) {
         const float startD = crosswalkDist_ + 220.0f;
-        const float endD = crosswalkDist_ + crosswalkWidth_ + 18.0f;
-        const float d = startD + (endD - startD) * p;
+        const float d = startD + (qFront - startD) * p;
         return VehiclePose{
             Vec2{center_.x + br.dir.x * d - br.tangent.x * laneOffset_,
                  center_.y + br.dir.y * d - br.tangent.y * laneOffset_},
-            std::atan2(-br.dir.y, -br.dir.x)
+            std::atan2(-br.dir.y, -br.dir.x),
+            false
         };
     }
 
     if (v.phase == app::VehiclePhaseView::Queued) {
-        const float baseD = crosswalkDist_ + crosswalkWidth_ * 0.7f + 16.0f;
-        const float d = baseD + static_cast<float>(v.queueRank) * 24.0f;
+        const float d = qFront + static_cast<float>(v.queueRank) * 25.0f;
         return VehiclePose{
             Vec2{center_.x + br.dir.x * d - br.tangent.x * laneOffset_,
                  center_.y + br.dir.y * d - br.tangent.y * laneOffset_},
-            std::atan2(-br.dir.y, -br.dir.x)
+            std::atan2(-br.dir.y, -br.dir.x),
+            false
         };
     }
 
     if (v.phase == app::VehiclePhaseView::CrossingEntry) {
-        // Courbe de Bézier cubique du point d'arrêt vers la tangente de l'anneau.
-        const float stopDist = crosswalkDist_ + crosswalkWidth_ * 0.6f + 8.0f;
-        const Vec2 p0{center_.x + br.dir.x * stopDist - br.tangent.x * laneOffset_,
-                      center_.y + br.dir.y * stopDist - br.tangent.y * laneOffset_};
-        const Vec2 p1{center_.x + br.dir.x * crosswalkDist_ - br.tangent.x * laneOffset_,
-                      center_.y + br.dir.y * crosswalkDist_ - br.tangent.y * laneOffset_};
-        const float aEnd = br.angleRad + step * 0.06f;
-        const Vec2 radEnd = unitDir(aEnd);
-        const Vec2 p3{center_.x + radEnd.x * ringMidRadius_, center_.y + radEnd.y * ringMidRadius_};
-        const Vec2 p2{center_.x + br.dir.x * (ringOuterRadius_ + 10.0f) - br.tangent.x * (laneOffset_ * 0.4f),
-                      center_.y + br.dir.y * (ringOuterRadius_ + 10.0f) - br.tangent.y * (laneOffset_ * 0.4f)};
-
-        const Vec2 pos = evalCubicBezier(p0, p1, p2, p3, p);
-        const Vec2 tan = evalCubicBezierTangent(p0, p1, p2, p3, p);
-        return VehiclePose{pos, std::atan2(tan.y, tan.x)};
+        // Virage C1 continu : part droit dans la voie entrante et s'aligne exactement sur l'anneau.
+        const Vec2 p0{center_.x + br.dir.x * qFront - br.tangent.x * laneOffset_,
+                      center_.y + br.dir.y * qFront - br.tangent.y * laneOffset_};
+        const Vec2 t0{-br.dir.x, -br.dir.y};
+        const float aEnd = br.angleRad + entryMergeDelta(step);
+        const Vec2 p3 = addVec(center_, scaleVec(unitDir(aEnd), ringMidRadius_));
+        const Vec2 t3 = ccwTangent(aEnd);
+        return sampleBezierPose(p0, t0, p3, t3, 0.58f, 0.78f, p, true);
     }
 
     if (v.phase == app::VehiclePhaseView::OnRing) {
-        const float a = br.angleRad + step * (0.06f + 0.94f * p);
-        const Vec2 rad = unitDir(a);
-        const Vec2 ccwTan{-std::sin(a), -std::cos(a)};
-        return VehiclePose{
-            Vec2{center_.x + rad.x * ringMidRadius_, center_.y + rad.y * ringMidRadius_},
-            std::atan2(ccwTan.y, ccwTan.x)
-        };
+        const float aStart = br.angleRad + ((v.origin == idx) ? entryMergeDelta(step) : 0.0f);
+        const float aNext = br.angleRad + step;
+        const bool exitingNext = (v.destination == nextIdx);
+
+        if (!exitingNext) {
+            const float a = aStart + (aNext - aStart) * p;
+            const Vec2 rad = unitDir(a);
+            const Vec2 tan = ccwTangent(a);
+            return VehiclePose{
+                addVec(center_, scaleVec(rad, ringMidRadius_)),
+                std::atan2(tan.y, tan.x),
+                false
+            };
+        }
+
+        // Portion circulaire suivie d'un virage de sortie C1 vers la voie sortante (sans dépassement).
+        const float aExitStart = std::max(aStart + 0.01f, aNext - exitStartDelta(step));
+        const Vec2 exitStartPos = addVec(center_, scaleVec(unitDir(aExitStart), ringMidRadius_));
+        const Vec2 exitStartTan = ccwTangent(aExitStart);
+        const float sDist = exitStorageDist();
+        const Vec2 exitEndPos{center_.x + nextBr.dir.x * sDist + nextBr.tangent.x * laneOffset_,
+                              center_.y + nextBr.dir.y * sDist + nextBr.tangent.y * laneOffset_};
+        const Vec2 exitEndTan = nextBr.dir;
+
+        const float arcLen = std::max(1.0f, ringMidRadius_ * (aExitStart - aStart));
+        const float exitLen = std::max(1.0f, vecLen(subVec(exitEndPos, exitStartPos)) * 1.12f);
+        const float split = std::clamp(arcLen / (arcLen + exitLen), 0.15f, 0.85f);
+
+        if (p <= split) {
+            const float u = p / split;
+            const float a = aStart + (aExitStart - aStart) * u;
+            const Vec2 rad = unitDir(a);
+            const Vec2 tan = ccwTangent(a);
+            return VehiclePose{
+                addVec(center_, scaleVec(rad, ringMidRadius_)),
+                std::atan2(tan.y, tan.x),
+                u > 0.65f
+            };
+        }
+        const float u = (p - split) / std::max(1e-4f, 1.0f - split);
+        return sampleBezierPose(exitStartPos, exitStartTan, exitEndPos, exitEndTan, 0.72f, 0.70f, u, true);
     }
 
     if (v.phase == app::VehiclePhaseView::ExitStorage) {
-        const float d = (ringOuterRadius_ + crosswalkDist_ - crosswalkWidth_ * 0.65f) * 0.5f;
+        const float d = exitStorageDist();
         return VehiclePose{
             Vec2{center_.x + br.dir.x * d + br.tangent.x * laneOffset_,
                  center_.y + br.dir.y * d + br.tangent.y * laneOffset_},
-            std::atan2(br.dir.y, br.dir.x)
+            std::atan2(br.dir.y, br.dir.x),
+            true
         };
     }
 
-    // CrossingExit : traverse le passage piéton puis accélère sur la voie sortante.
-    const float startD = (ringOuterRadius_ + crosswalkDist_ - crosswalkWidth_ * 0.65f) * 0.5f;
-    const float endD = crosswalkDist_ + crosswalkWidth_ + 55.0f;
+    // CrossingExit : traverse le passage piéton puis accélère naturellement sur la voie sortante.
+    const float startD = exitStorageDist();
+    const float endD = crosswalkDist_ + crosswalkWidth_ + 62.0f;
     const float ease = p * p * (3.0f - 2.0f * p);
     const float d = startD + (endD - startD) * ease;
     return VehiclePose{
         Vec2{center_.x + br.dir.x * d + br.tangent.x * laneOffset_,
              center_.y + br.dir.y * d + br.tangent.y * laneOffset_},
-        std::atan2(br.dir.y, br.dir.x)
+        std::atan2(br.dir.y, br.dir.x),
+        p < 0.35f
     };
 }
 

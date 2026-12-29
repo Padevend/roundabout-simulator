@@ -209,6 +209,156 @@ void drawOrientedQuad(SDL_Renderer* sdl, Vec2 start, Vec2 end, float halfWidth, 
     drawOrientedBox(sdl, mid, std::atan2(dy, dx), len * 0.5f, halfWidth, color);
 }
 
+void drawRoundedOrientedBox(SDL_Renderer* sdl,
+                            Vec2 center,
+                            float angleRad,
+                            float halfLen,
+                            float halfWidth,
+                            float radius,
+                            Color color) {
+    const float r = std::clamp(radius, 0.0f, std::min(halfLen, halfWidth));
+    if (r < 0.5f) {
+        drawOrientedBox(sdl, center, angleRad, halfLen, halfWidth, color);
+        return;
+    }
+    const float cs = std::cos(angleRad);
+    const float sn = std::sin(angleRad);
+    auto toWorld = [&](float lx, float ly) {
+        return SDL_FPoint{center.x + lx * cs - ly * sn, center.y + lx * sn + ly * cs};
+    };
+
+    const SDL_Color sc = toSdl(color);
+    std::vector<SDL_Vertex> verts;
+    std::vector<int> indices;
+    constexpr int kCornerSegs = 5;
+    verts.push_back({SDL_FPoint{center.x, center.y}, sc, {0.0f, 0.0f}});
+
+    struct Corner { float cx, cy, start; };
+    const Corner corners[4] = {
+        {halfLen - r, -halfWidth + r, -kPi * 0.5f},
+        {halfLen - r, halfWidth - r, 0.0f},
+        {-halfLen + r, halfWidth - r, kPi * 0.5f},
+        {-halfLen + r, -halfWidth + r, kPi}
+    };
+    for (const auto& corner : corners) {
+        for (int i = 0; i <= kCornerSegs; ++i) {
+            const float a = corner.start + (kPi * 0.5f * static_cast<float>(i)) / static_cast<float>(kCornerSegs);
+            verts.push_back({toWorld(corner.cx + std::cos(a) * r, corner.cy + std::sin(a) * r), sc, {0.0f, 0.0f}});
+        }
+    }
+    const int n = static_cast<int>(verts.size()) - 1;
+    for (int i = 0; i < n; ++i) {
+        indices.push_back(0);
+        indices.push_back(i + 1);
+        indices.push_back(((i + 1) % n) + 1);
+    }
+    SDL_RenderGeometry(sdl, nullptr, verts.data(), static_cast<int>(verts.size()),
+                       indices.data(), static_cast<int>(indices.size()));
+}
+
+void drawPedestrianFigure(SDL_Renderer* sdl, Vec2 center, float size, Color color, bool walking) {
+    // Tête
+    drawFilledCircle(sdl, Vec2{center.x, center.y - size * 0.56f}, size * 0.24f, color, 10);
+    // Torse
+    drawOrientedQuad(sdl,
+                     Vec2{center.x, center.y - size * 0.26f},
+                     Vec2{center.x + (walking ? size * 0.08f : 0.0f), center.y + size * 0.16f},
+                     size * 0.14f, color);
+    if (walking) {
+        // Bras et jambes en mouvement
+        drawOrientedQuad(sdl, Vec2{center.x + size * 0.04f, center.y + size * 0.14f},
+                         Vec2{center.x + size * 0.36f, center.y + size * 0.62f}, size * 0.09f, color);
+        drawOrientedQuad(sdl, Vec2{center.x + size * 0.02f, center.y + size * 0.14f},
+                         Vec2{center.x - size * 0.32f, center.y + size * 0.62f}, size * 0.09f, color);
+        drawOrientedQuad(sdl, Vec2{center.x, center.y - size * 0.16f},
+                         Vec2{center.x + size * 0.30f, center.y + size * 0.06f}, size * 0.08f, color);
+        drawOrientedQuad(sdl, Vec2{center.x, center.y - size * 0.16f},
+                         Vec2{center.x - size * 0.28f, center.y + size * 0.10f}, size * 0.08f, color);
+    } else {
+        // Silhouette debout immobile (arrêt piéton)
+        drawOrientedQuad(sdl, Vec2{center.x - size * 0.11f, center.y + size * 0.16f},
+                         Vec2{center.x - size * 0.11f, center.y + size * 0.64f}, size * 0.09f, color);
+        drawOrientedQuad(sdl, Vec2{center.x + size * 0.11f, center.y + size * 0.16f},
+                         Vec2{center.x + size * 0.11f, center.y + size * 0.64f}, size * 0.09f, color);
+        drawOrientedQuad(sdl, Vec2{center.x - size * 0.22f, center.y - size * 0.20f},
+                         Vec2{center.x - size * 0.22f, center.y + size * 0.16f}, size * 0.08f, color);
+        drawOrientedQuad(sdl, Vec2{center.x + size * 0.22f, center.y - size * 0.20f},
+                         Vec2{center.x + size * 0.22f, center.y + size * 0.16f}, size * 0.08f, color);
+    }
+}
+
+void drawTopDownPedestrian(SDL_Renderer* sdl,
+                           Vec2 pos,
+                           float walkAngle,
+                           float stepPhase,
+                           bool isWalking) {
+    const float cs = std::cos(walkAngle);
+    const float sn = std::sin(walkAngle);
+    const Vec2 forward{cs, sn};
+    const Vec2 side{-sn, cs};
+
+    // Ombre portée douce
+    drawFilledCircle(sdl, Vec2{pos.x + 1.8f, pos.y + 2.4f}, 4.8f, Palette::kTreeShadow, 10);
+
+    // Balancement subtil des bras/pas pendant la marche
+    const float swing = isWalking ? std::sin(stepPhase) * 2.4f : 0.0f;
+    drawFilledCircle(sdl,
+                     Vec2{pos.x + side.x * 3.1f + forward.x * swing,
+                          pos.y + side.y * 3.1f + forward.y * swing},
+                     1.7f, Color{216, 178, 36, 240}, 8);
+    drawFilledCircle(sdl,
+                     Vec2{pos.x - side.x * 3.1f - forward.x * swing,
+                          pos.y - side.y * 3.1f - forward.y * swing},
+                     1.7f, Color{216, 178, 36, 240}, 8);
+
+    // Épaules (veste jaune haute visibilité) et tête
+    drawRoundedOrientedBox(sdl, pos, walkAngle, 2.4f, 4.3f, 2.0f, Palette::kPedestrianYellow);
+    drawFilledCircle(sdl, Vec2{pos.x + forward.x * 0.6f, pos.y + forward.y * 0.6f},
+                     2.3f, Color{58, 48, 38, 255}, 10);
+}
+
+void drawCurvedFlare(SDL_Renderer* sdl,
+                     const RoundaboutLayout& layout,
+                     const BranchGeometry& br,
+                     float sideSign,
+                     Color color,
+                     float extraWidth = 0.0f) {
+    const Vec2 c = layout.center();
+    const float hw = layout.roadHalfWidth() + extraWidth;
+    const float baseR = layout.ringOuterRadius() - 3.0f + extraWidth;
+    const float tipD = layout.crosswalkDist() + 4.0f;
+    const float spread = hw + std::min(28.0f, layout.ringOuterRadius() * 0.24f);
+
+    const Vec2 innerAnchor{c.x + br.dir.x * baseR + br.tangent.x * (hw * sideSign),
+                           c.y + br.dir.y * baseR + br.tangent.y * (hw * sideSign)};
+    const Vec2 baseOuter{c.x + br.dir.x * baseR + br.tangent.x * (spread * sideSign),
+                         c.y + br.dir.y * baseR + br.tangent.y * (spread * sideSign)};
+    const Vec2 tipOuter{c.x + br.dir.x * tipD + br.tangent.x * (hw * sideSign),
+                        c.y + br.dir.y * tipD + br.tangent.y * (hw * sideSign)};
+    const Vec2 ctrl{c.x + br.dir.x * (baseR + (tipD - baseR) * 0.35f) + br.tangent.x * ((hw + 4.0f) * sideSign),
+                    c.y + br.dir.y * (baseR + (tipD - baseR) * 0.35f) + br.tangent.y * ((hw + 4.0f) * sideSign)};
+
+    constexpr int kSegs = 12;
+    const SDL_Color sc = toSdl(color);
+    std::vector<SDL_Vertex> verts;
+    std::vector<int> indices;
+    verts.push_back({SDL_FPoint{innerAnchor.x, innerAnchor.y}, sc, {0.0f, 0.0f}});
+    for (int i = 0; i <= kSegs; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(kSegs);
+        const float u = 1.0f - t;
+        const float px = u * u * baseOuter.x + 2.0f * u * t * ctrl.x + t * t * tipOuter.x;
+        const float py = u * u * baseOuter.y + 2.0f * u * t * ctrl.y + t * t * tipOuter.y;
+        verts.push_back({SDL_FPoint{px, py}, sc, {0.0f, 0.0f}});
+    }
+    for (int i = 1; i <= kSegs; ++i) {
+        indices.push_back(0);
+        indices.push_back(i);
+        indices.push_back(i + 1);
+    }
+    SDL_RenderGeometry(sdl, nullptr, verts.data(), static_cast<int>(verts.size()),
+                       indices.data(), static_cast<int>(indices.size()));
+}
+
 void drawTree(SDL_Renderer* sdl, Vec2 pos, float radius, int variant) {
     // Ombre portée directionnelle (soleil en haut à gauche)
     drawFilledCircle(sdl, Vec2{pos.x + radius * 0.45f, pos.y + radius * 0.55f},
@@ -299,35 +449,23 @@ void drawStaticBranchRoad(SDL_Renderer* sdl,
     const float hw = layout.roadHalfWidth();
     const float sw = hw + 10.0f;
     const float len = layout.branchLength();
-    const float stopD = layout.crosswalkDist() + layout.crosswalkWidth() * 0.6f + 8.0f;
+    const float stopD = layout.stopDist();
 
     const Vec2 start{c.x + br.dir.x * layout.ringMidRadius(), c.y + br.dir.y * layout.ringMidRadius()};
     const Vec2 end{c.x + br.dir.x * len, c.y + br.dir.y * len};
 
-    // Évasement (trompette d'entrée/sortie) entre la branche et l'anneau
-    const float flareBase = layout.ringOuterRadius() - 2.0f;
-    const float flareTip = layout.ringOuterRadius() + 26.0f;
-    const float flareSide = hw + 16.0f;
-    const Vec2 baseL{c.x + br.dir.x * flareBase - br.tangent.x * flareSide,
-                     c.y + br.dir.y * flareBase - br.tangent.y * flareSide};
-    const Vec2 baseR{c.x + br.dir.x * flareBase + br.tangent.x * flareSide,
-                     c.y + br.dir.y * flareBase + br.tangent.y * flareSide};
-    const Vec2 tipL{c.x + br.dir.x * flareTip - br.tangent.x * hw,
-                    c.y + br.dir.y * flareTip - br.tangent.y * hw};
-    const Vec2 tipR{c.x + br.dir.x * flareTip + br.tangent.x * hw,
-                    c.y + br.dir.y * flareTip + br.tangent.y * hw};
-    drawTriangle(sdl, baseL, tipL,
-                 Vec2{c.x + br.dir.x * flareBase - br.tangent.x * hw,
-                      c.y + br.dir.y * flareBase - br.tangent.y * hw},
-                 Palette::kAsphalt);
-    drawTriangle(sdl, baseR, tipR,
-                 Vec2{c.x + br.dir.x * flareBase + br.tangent.x * hw,
-                      c.y + br.dir.y * flareBase + br.tangent.y * hw},
-                 Palette::kAsphalt);
-
-    // Trottoirs bordés et chaussée bitume
+    // Évasements courbés (trottoirs et chaussée) pour épouser les virages fluides d'entrée/sortie
+    for (const float side : {-1.0f, 1.0f}) {
+        drawCurvedFlare(sdl, layout, br, side, Palette::kSidewalkBorder, 11.5f);
+        drawCurvedFlare(sdl, layout, br, side, Palette::kSidewalk, 10.0f);
+    }
     drawOrientedQuad(sdl, start, end, sw + 1.5f, Palette::kSidewalkBorder);
     drawOrientedQuad(sdl, start, end, sw, Palette::kSidewalk);
+
+    for (const float side : {-1.0f, 1.0f}) {
+        drawCurvedFlare(sdl, layout, br, side, Palette::kAsphaltEdge, 2.0f);
+        drawCurvedFlare(sdl, layout, br, side, Palette::kAsphalt, 0.0f);
+    }
     drawOrientedQuad(sdl, start, end, hw + 2.0f, Palette::kAsphaltEdge);
     drawOrientedQuad(sdl, start, end, hw, Palette::kAsphalt);
 
@@ -390,7 +528,7 @@ void drawBoulevardTrees(SDL_Renderer* sdl, const RoundaboutLayout& layout) {
 
     // Arbres alignés le long des trottoirs de chaque branche (comme l'image de référence)
     const float treeSideOffset = hw + 17.0f;
-    const float startD = layout.crosswalkDist() + 42.0f;
+    const float startD = layout.stopDist() + 46.0f;
     for (const auto& br : layout.branches()) {
         int idx = 0;
         for (float d = startD; d < layout.branchLength() * 0.78f; d += 46.0f) {
@@ -517,11 +655,63 @@ VehiclePose Renderer::smoothPose(int vehicleId, const VehiclePose& target, doubl
         it->second = target;
         return target;
     }
-    const float alpha = 1.0f - std::exp(-16.0f * static_cast<float>(std::min(dt, 0.1)));
-    it->second.pos.x += (target.pos.x - it->second.pos.x) * alpha;
-    it->second.pos.y += (target.pos.y - it->second.pos.y) * alpha;
-    it->second.angleRad += wrapAngleDiff(target.angleRad, it->second.angleRad) * alpha;
+    const float clampedDt = static_cast<float>(std::min(dt, 0.1));
+    const float posAlpha = 1.0f - std::exp(-24.0f * clampedDt);
+    const float angAlpha = 1.0f - std::exp(-20.0f * clampedDt);
+    it->second.pos.x += (target.pos.x - it->second.pos.x) * posAlpha;
+    it->second.pos.y += (target.pos.y - it->second.pos.y) * posAlpha;
+    it->second.angleRad += wrapAngleDiff(target.angleRad, it->second.angleRad) * angAlpha;
+    it->second.rightSignal = target.rightSignal;
     return it->second;
+}
+
+void Renderer::updatePedestrianAnims(const app::Snapshot& snap, double simDt) const {
+    const auto n = static_cast<std::size_t>(std::max(0, snap.branchCount));
+    if (pedAnims_.size() != n) {
+        pedAnims_.assign(n, PedBranchAnim{});
+    }
+    for (std::size_t j = 0; j < n; ++j) {
+        auto& anim = pedAnims_[j];
+        const int crossing = (j < snap.pedestriansCrossingPerBranch.size())
+                                 ? snap.pedestriansCrossingPerBranch[j] : 0;
+        const int desired = std::min(crossing, 10);
+
+        if (desired <= 0) {
+            anim.walkers.clear();
+            anim.lastCrossingCount = 0;
+            continue;
+        }
+
+        if (static_cast<int>(anim.walkers.size()) < desired) {
+            for (int i = static_cast<int>(anim.walkers.size()); i < desired; ++i) {
+                PedWalker w;
+                const float fi = static_cast<float>(i);
+                const float side = (i % 2 == 0) ? 1.0f : -1.0f;
+                w.direction = side;
+                // Départ échelonné depuis chaque trottoir pour une traversée naturelle en groupe.
+                w.progress = std::fmod(fi * 0.17f, 0.35f);
+                w.speed = 0.20f + std::fmod(fi * 0.037f, 0.10f);
+                w.laneOffset = -0.58f + std::fmod(fi * 0.31f, 1.16f);
+                w.stepPhase = fi * 1.4f;
+                anim.walkers.push_back(w);
+            }
+        } else if (static_cast<int>(anim.walkers.size()) > desired) {
+            anim.walkers.resize(static_cast<std::size_t>(desired));
+        }
+
+        if (simDt > 0.0) {
+            const float fdt = static_cast<float>(std::min(simDt, 0.25));
+            for (auto& w : anim.walkers) {
+                w.progress += w.speed * fdt;
+                if (w.progress > 1.0f) {
+                    w.progress -= 1.0f;
+                    w.direction = -w.direction;
+                }
+                w.stepPhase += 11.5f * fdt;
+            }
+        }
+        anim.lastCrossingCount = desired;
+    }
 }
 
 void Renderer::renderScene(SDL_Renderer* sdl,
@@ -530,8 +720,13 @@ void Renderer::renderScene(SDL_Renderer* sdl,
                            const app::Snapshot& snap,
                            double animClockSeconds,
                            double frameDtSeconds) const {
-    if (snap.timeSeconds + 1e-6 < lastSimTime_ || snap.branchCount != cachedBranches_) {
+    const bool resetDetected = (snap.timeSeconds + 1e-6 < lastSimTime_ || snap.branchCount != cachedBranches_);
+    double simDt = 0.0;
+    if (resetDetected) {
         smoothedPoses_.clear();
+        pedAnims_.clear();
+    } else if (lastSimTime_ >= 0.0) {
+        simDt = std::max(0.0, snap.timeSeconds - lastSimTime_);
     }
     lastSimTime_ = snap.timeSeconds;
 
@@ -539,6 +734,8 @@ void Renderer::renderScene(SDL_Renderer* sdl,
     if (staticSceneTex_) {
         SDL_RenderCopy(sdl, staticSceneTex_, nullptr, nullptr);
     }
+
+    updatePedestrianAnims(snap, simDt);
 
     SDL_SetRenderDrawBlendMode(sdl, SDL_BLENDMODE_BLEND);
     drawDynamicOverlay(sdl, text, layout, snap, animClockSeconds);
@@ -549,6 +746,83 @@ void Renderer::renderScene(SDL_Renderer* sdl,
     drawVehicles(sdl, text, layout, snap, animClockSeconds, frameDtSeconds);
 }
 
+void Renderer::drawTrafficLights(SDL_Renderer* sdl,
+                                 const BranchGeometry& br,
+                                 const app::BranchLightView& light,
+                                 double animClockSeconds) const {
+    const float perpAngle = std::atan2(br.tangent.y, br.tangent.x);
+    const bool blinkOn = std::fmod(animClockSeconds * 4.0, 2.0) < 1.0;
+
+    // 1. Feu VÉHICULE (F_j) : boîtier rectangulaire allongé à 3 optiques + potence sur trottoir.
+    drawOrientedQuad(sdl, br.vehiclePolePos, br.vehicleLightPos, 2.1f, Color{20, 22, 28, 120});
+    drawOrientedQuad(sdl, br.vehiclePolePos, br.vehicleLightPos, 1.4f, Palette::kSignalPole);
+    drawFilledCircle(sdl, Vec2{br.vehiclePolePos.x + 1.5f, br.vehiclePolePos.y + 2.0f},
+                     3.6f, Palette::kVehicleShadow, 12);
+    drawFilledCircle(sdl, br.vehiclePolePos, 3.0f, Palette::kSignalPole, 12);
+
+    const float vHalfLen = 11.8f;
+    const float vHalfW = 4.6f;
+    drawRoundedOrientedBox(sdl, Vec2{br.vehicleLightPos.x + 2.0f, br.vehicleLightPos.y + 2.6f},
+                           perpAngle, vHalfLen + 1.0f, vHalfW + 1.0f, 3.2f, Palette::kVehicleShadow);
+    drawRoundedOrientedBox(sdl, br.vehicleLightPos, perpAngle, vHalfLen + 1.0f, vHalfW + 1.0f, 3.0f,
+                           Palette::kSignalBezel);
+    drawRoundedOrientedBox(sdl, br.vehicleLightPos, perpAngle, vHalfLen, vHalfW, 2.5f,
+                           Palette::kSignalHousing);
+
+    const bool isRed = (light.vehicleLight == app::VehicleLightColor::Red);
+    const bool isOrange = (light.vehicleLight == app::VehicleLightColor::Orange);
+    const bool isGreen = (light.vehicleLight == app::VehicleLightColor::Green);
+
+    const float lensOffsets[3] = {-7.2f, 0.0f, 7.2f};
+    const Color dimColors[3] = {Palette::kLightRedDim, Palette::kLightOrangeDim, Palette::kLightGreenDim};
+    const Color litColors[3] = {Palette::kLightRed, Palette::kLightOrange, Palette::kLightGreen};
+    const bool activeFlags[3] = {isRed, isOrange, isGreen};
+
+    for (int i = 0; i < 3; ++i) {
+        const Vec2 lp{br.vehicleLightPos.x + br.tangent.x * lensOffsets[i],
+                      br.vehicleLightPos.y + br.tangent.y * lensOffsets[i]};
+        if (activeFlags[i]) {
+            Color halo = litColors[i];
+            halo.a = 95;
+            drawFilledCircle(sdl, lp, 5.8f, halo, 16);
+            drawFilledCircle(sdl, lp, 3.2f, litColors[i], 14);
+            drawFilledCircle(sdl, Vec2{lp.x - 0.8f, lp.y - 0.8f}, 1.1f, Color{255, 255, 255, 210}, 8);
+        } else {
+            drawFilledCircle(sdl, lp, 3.0f, dimColors[i], 14);
+        }
+    }
+
+    // 2. Feu PIÉTON (G_j) : boîtier carré compact bordé clair avec pictogramme silhouette.
+    drawOrientedQuad(sdl, br.pedPolePos, br.pedLightPos, 1.5f, Palette::kSignalPole);
+    drawFilledCircle(sdl, Vec2{br.pedPolePos.x + 1.4f, br.pedPolePos.y + 1.8f},
+                     2.8f, Palette::kVehicleShadow, 10);
+    drawFilledCircle(sdl, br.pedPolePos, 2.5f, Palette::kSignalPole, 10);
+
+    const float pSize = 7.4f;
+    const Vec2 pPos = br.pedLightPos;
+    drawRoundedOrientedBox(sdl, Vec2{pPos.x + 1.8f, pPos.y + 2.4f}, 0.0f, pSize + 1.0f, pSize + 1.0f, 3.0f,
+                           Palette::kVehicleShadow);
+    drawRoundedOrientedBox(sdl, pPos, 0.0f, pSize + 1.0f, pSize + 1.0f, 3.0f, Palette::kSignalPedBezel);
+    drawRoundedOrientedBox(sdl, pPos, 0.0f, pSize, pSize, 2.4f, Palette::kSignalHousing);
+
+    const bool pedWalk = (light.pedLight == app::PedLightColor::Walk);
+    const bool pedFlash = (light.pedLight == app::PedLightColor::Flashing);
+    if (pedWalk || pedFlash) {
+        const bool lit = pedWalk || blinkOn;
+        const Color bg = lit ? Color{22, 92, 52, 240} : Color{48, 44, 24, 220};
+        const Color fg = lit ? Palette::kLightGreen : Color{118, 128, 72, 200};
+        if (lit) {
+            drawFilledCircle(sdl, pPos, 11.5f, Color{46, 232, 128, 75}, 18);
+        }
+        drawRoundedOrientedBox(sdl, pPos, 0.0f, pSize - 1.3f, pSize - 1.3f, 1.8f, bg);
+        drawPedestrianFigure(sdl, pPos, 6.2f, fg, true);
+    } else {
+        drawFilledCircle(sdl, pPos, 10.5f, Color{255, 72, 68, 60}, 16);
+        drawRoundedOrientedBox(sdl, pPos, 0.0f, pSize - 1.3f, pSize - 1.3f, 1.8f, Color{88, 22, 24, 240});
+        drawPedestrianFigure(sdl, pPos, 6.2f, Palette::kLightRed, false);
+    }
+}
+
 void Renderer::drawDynamicOverlay(SDL_Renderer* sdl,
                                   const TextRenderer& text,
                                   const RoundaboutLayout& layout,
@@ -556,8 +830,7 @@ void Renderer::drawDynamicOverlay(SDL_Renderer* sdl,
                                   double animClockSeconds) const {
     const Vec2 c = layout.center();
     const float hw = layout.roadHalfWidth();
-    const float stopD = layout.crosswalkDist() + layout.crosswalkWidth() * 0.6f + 8.0f;
-    const bool blinkOn = std::fmod(animClockSeconds * 4.0, 2.0) < 1.0;
+    const float stopD = layout.stopDist();
 
     for (const auto& br : layout.branches()) {
         const auto sj = static_cast<std::size_t>(br.index);
@@ -582,29 +855,15 @@ void Renderer::drawDynamicOverlay(SDL_Renderer* sdl,
             }
         }
 
-        // Feux véhicule F_j et piéton G_j
+        // Feux véhicule (3 optiques) et piéton (pictogramme silhouette)
         if (sj < snap.lights.size()) {
-            const auto& light = snap.lights[sj];
-            Color fCol = Palette::kLightRed;
-            if (light.vehicleLight == app::VehicleLightColor::Green) fCol = Palette::kLightGreen;
-            else if (light.vehicleLight == app::VehicleLightColor::Orange) fCol = Palette::kLightOrange;
-
-            drawFilledCircle(sdl, br.vehicleLightPos, 8.0f, Palette::kAsphaltDark, 16);
-            drawFilledCircle(sdl, br.vehicleLightPos, 5.2f, fCol, 16);
-
-            Color gCol = Palette::kLightRed;
-            if (light.pedLight == app::PedLightColor::Walk) gCol = Palette::kLightGreen;
-            else if (light.pedLight == app::PedLightColor::Flashing) {
-                gCol = blinkOn ? Palette::kLightGreen : Palette::kAsphaltDark;
-            }
-            drawFilledCircle(sdl, br.pedLightPos, 7.0f, Palette::kAsphaltDark, 16);
-            drawFilledCircle(sdl, br.pedLightPos, 4.4f, gCol, 16);
+            drawTrafficLights(sdl, br, snap.lights[sj], animClockSeconds);
         }
 
         // Étiquette de branche B_j
-        const float lblDist = stopD + 34.0f;
-        const Vec2 lblPos{c.x + br.dir.x * lblDist + br.tangent.x * (hw + 22.0f),
-                          c.y + br.dir.y * lblDist + br.tangent.y * (hw + 22.0f)};
+        const float lblDist = stopD + 36.0f;
+        const Vec2 lblPos{c.x + br.dir.x * lblDist + br.tangent.x * (hw + 24.0f),
+                          c.y + br.dir.y * lblDist + br.tangent.y * (hw + 24.0f)};
         drawFilledCircle(sdl, Vec2{lblPos.x - 10.0f, lblPos.y + 6.0f}, 5.0f,
                          Palette::branchDestinationColor(br.index, snap.branchCount), 12);
         text.drawText("B" + std::to_string(br.index),
@@ -637,26 +896,36 @@ void Renderer::drawDeadlockCircuit(SDL_Renderer* sdl,
 void Renderer::drawPedestrians(SDL_Renderer* sdl,
                                const RoundaboutLayout& layout,
                                const app::Snapshot& snap) const {
+    const float hw = layout.roadHalfWidth();
+    const float cwHalf = layout.crosswalkWidth() * 0.36f;
+
     for (const auto& br : layout.branches()) {
         const auto sj = static_cast<std::size_t>(br.index);
         const int waiting = (sj < snap.pedestriansWaitingPerBranch.size())
                                 ? snap.pedestriansWaitingPerBranch[sj] : 0;
-        const int crossing = (sj < snap.pedestriansCrossingPerBranch.size())
-                                 ? snap.pedestriansCrossingPerBranch[sj] : 0;
 
+        // Piétons en attente sur le trottoir, tournés vers le passage piéton.
+        const float waitAngle = std::atan2(br.tangent.y, br.tangent.x);
         for (int p = 0; p < std::min(waiting, 8); ++p) {
-            const float offset = layout.roadHalfWidth() + 7.0f + static_cast<float>(p % 2) * 7.0f;
-            const float along = static_cast<float>(p / 2) * 7.0f - 6.0f;
+            const float offset = hw + 8.5f + static_cast<float>(p % 2) * 7.5f;
+            const float along = static_cast<float>(p / 2) * 7.5f - 9.0f;
             const Vec2 pos{br.crosswalkCenter.x - br.tangent.x * offset + br.dir.x * along,
                            br.crosswalkCenter.y - br.tangent.y * offset + br.dir.y * along};
-            drawFilledCircle(sdl, pos, 3.6f, Palette::kPedestrianYellow, 10);
+            drawTopDownPedestrian(sdl, pos, waitAngle, 0.0f, false);
         }
-        for (int p = 0; p < std::min(crossing, 8); ++p) {
-            const float frac = -0.6f + (1.2f * static_cast<float>(p + 1)) /
-                                           static_cast<float>(std::min(crossing, 8) + 1);
-            const Vec2 pos{br.crosswalkCenter.x + br.tangent.x * (layout.roadHalfWidth() * frac),
-                           br.crosswalkCenter.y + br.tangent.y * (layout.roadHalfWidth() * frac)};
-            drawFilledCircle(sdl, pos, 4.0f, Palette::kPedestrianYellow, 10);
+
+        // Piétons en traversée animés fluidement d'un trottoir à l'autre.
+        if (sj < pedAnims_.size()) {
+            const float span = hw + 6.0f;
+            for (const auto& w : pedAnims_[sj].walkers) {
+                const float ease = w.progress * w.progress * (3.0f - 2.0f * w.progress);
+                const float lat = (-span + 2.0f * span * ease) * w.direction;
+                const float along = w.laneOffset * cwHalf;
+                const Vec2 pos{br.crosswalkCenter.x + br.tangent.x * lat + br.dir.x * along,
+                               br.crosswalkCenter.y + br.tangent.y * lat + br.dir.y * along};
+                const float walkAngle = std::atan2(br.tangent.y * w.direction, br.tangent.x * w.direction);
+                drawTopDownPedestrian(sdl, pos, walkAngle, w.stepPhase, true);
+            }
         }
     }
 }
@@ -669,6 +938,7 @@ void Renderer::drawVehicles(SDL_Renderer* sdl,
                             double frameDtSeconds) const {
     std::unordered_set<int> aliveIds;
     const bool emergencyBlink = std::fmod(animClockSeconds * 6.0, 2.0) < 1.0;
+    const bool signalBlink = std::fmod(animClockSeconds * 3.5, 2.0) < 1.0;
     const float deadlockPulse = static_cast<float>(0.5 + 0.5 * std::sin(animClockSeconds * 8.0));
 
     for (const auto& v : snap.vehicles) {
@@ -704,19 +974,19 @@ void Renderer::drawVehicles(SDL_Renderer* sdl,
             else outline = Palette::kTrimAmbulance;
         }
         if (outline.has_value()) {
-            drawOrientedBox(sdl, pose.pos, pose.angleRad, 12.6f, 7.8f, *outline);
+            drawRoundedOrientedBox(sdl, pose.pos, pose.angleRad, 12.6f, 7.8f, 3.2f, *outline);
         }
 
         const Color bodyColor = isEmergency ? Palette::kVehicleEmergency : Palette::kVehicleNormal;
         const Color roofColor = isEmergency ? Palette::kVehicleEmergencyRoof : Palette::kVehicleNormalRoof;
-        drawOrientedBox(sdl, pose.pos, pose.angleRad, 10.6f, 5.8f, bodyColor);
+        drawRoundedOrientedBox(sdl, pose.pos, pose.angleRad, 10.6f, 5.8f, 2.5f, bodyColor);
 
         const float cs = std::cos(pose.angleRad);
         const float sn = std::sin(pose.angleRad);
-        drawOrientedBox(sdl, Vec2{pose.pos.x - cs * 0.8f, pose.pos.y - sn * 0.8f},
-                        pose.angleRad, 5.6f, 4.4f, Palette::kVehicleGlass);
-        drawOrientedBox(sdl, Vec2{pose.pos.x - cs * 1.3f, pose.pos.y - sn * 1.3f},
-                        pose.angleRad, 3.2f, 3.8f, roofColor);
+        drawRoundedOrientedBox(sdl, Vec2{pose.pos.x - cs * 0.8f, pose.pos.y - sn * 0.8f},
+                               pose.angleRad, 5.6f, 4.4f, 1.4f, Palette::kVehicleGlass);
+        drawRoundedOrientedBox(sdl, Vec2{pose.pos.x - cs * 1.3f, pose.pos.y - sn * 1.3f},
+                               pose.angleRad, 3.2f, 3.8f, 1.2f, roofColor);
 
         const Vec2 perp{-sn, cs};
         const Vec2 frontCenter{pose.pos.x + cs * 10.2f, pose.pos.y + sn * 10.2f};
@@ -731,6 +1001,16 @@ void Renderer::drawVehicles(SDL_Renderer* sdl,
                              1.8f, Palette::kBrakelightGlow, 8);
             drawFilledCircle(sdl, Vec2{rearCenter.x - perp.x * 3.4f, rearCenter.y - perp.y * 3.4f},
                              1.8f, Palette::kBrakelightGlow, 8);
+        }
+
+        // Clignotant droit ambre en entrée ou sortie de rond-point
+        if (pose.rightSignal && signalBlink) {
+            const Vec2 rearRight{pose.pos.x - cs * 9.5f + perp.x * 5.0f,
+                                 pose.pos.y - sn * 9.5f + perp.y * 5.0f};
+            const Vec2 frontRight{pose.pos.x + cs * 9.5f + perp.x * 5.0f,
+                                  pose.pos.y + sn * 9.5f + perp.y * 5.0f};
+            drawFilledCircle(sdl, frontRight, 2.2f, Palette::kTurnSignalAmber, 8);
+            drawFilledCircle(sdl, rearRight, 2.2f, Palette::kTurnSignalAmber, 8);
         }
 
         if (isEmergency) {

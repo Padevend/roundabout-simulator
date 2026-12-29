@@ -42,9 +42,17 @@ struct Palette {
     // Passages piétons, feux et inhibitions
     static constexpr Color kCrosswalkPedGreen{52, 211, 122, 245};
     static constexpr Color kCrosswalkPedRed{220, 72, 68, 215};
-    static constexpr Color kLightGreen{52, 211, 122, 255};
-    static constexpr Color kLightOrange{245, 166, 35, 255};
-    static constexpr Color kLightRed{235, 77, 75, 255};
+    static constexpr Color kLightGreen{46, 232, 128, 255};
+    static constexpr Color kLightOrange{255, 178, 32, 255};
+    static constexpr Color kLightRed{255, 72, 68, 255};
+    static constexpr Color kLightGreenDim{22, 64, 42, 255};
+    static constexpr Color kLightOrangeDim{72, 50, 18, 255};
+    static constexpr Color kLightRedDim{74, 24, 24, 255};
+    static constexpr Color kSignalHousing{28, 30, 36, 255};
+    static constexpr Color kSignalBezel{120, 128, 142, 220};
+    static constexpr Color kSignalPedBezel{210, 216, 226, 235};
+    static constexpr Color kSignalPole{142, 148, 158, 255};
+    static constexpr Color kTurnSignalAmber{255, 190, 40, 245};
     static constexpr Color kInhibitedRed{224, 52, 52, 150};
 
     // Usagers et véhicules réalistes

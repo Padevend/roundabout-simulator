@@ -22,7 +22,9 @@ struct BranchGeometry {
     Vec2 stopLineStart{0.0f, 0.0f};
     Vec2 stopLineEnd{0.0f, 0.0f};
     Vec2 vehicleLightPos{0.0f, 0.0f};
+    Vec2 vehiclePolePos{0.0f, 0.0f};
     Vec2 pedLightPos{0.0f, 0.0f};
+    Vec2 pedPolePos{0.0f, 0.0f};
     Vec2 splitterTip{0.0f, 0.0f};
     Vec2 splitterLeft{0.0f, 0.0f};
     Vec2 splitterRight{0.0f, 0.0f};
@@ -31,6 +33,7 @@ struct BranchGeometry {
 struct VehiclePose {
     Vec2 pos{0.0f, 0.0f};
     float angleRad = 0.0f;
+    bool rightSignal = false; // Clignotant droit actif (entrée/sortie de branche)
 };
 
 // Géométrie paramétrique en n, couvrant toute la fenêtre avec routes continues.
@@ -50,6 +53,7 @@ public:
     float ringOuterRadius() const noexcept { return ringOuterRadius_; }
     float roadHalfWidth() const noexcept { return roadHalfWidth_; }
     float crosswalkDist() const noexcept { return crosswalkDist_; }
+    float stopDist() const noexcept { return stopDist_; }
     float branchLength() const noexcept { return branchLength_; }
     float crosswalkWidth() const noexcept { return crosswalkWidth_; }
     float laneOffset() const noexcept { return laneOffset_; }
@@ -60,8 +64,14 @@ public:
 
     static float branchAngle(int branch, int branchCount) noexcept;
     static Vec2 unitDir(float angleRad) noexcept;
+    static Vec2 ccwTangent(float angleRad) noexcept;
 
 private:
+    float entryMergeDelta(float step) const noexcept;
+    float exitStartDelta(float step) const noexcept;
+    float exitStorageDist() const noexcept;
+    float queueFrontDist() const noexcept;
+
     int branchCount_ = 3;
     float windowWidth_ = 1360.0f;
     float windowHeight_ = 860.0f;
@@ -73,6 +83,7 @@ private:
     float laneOffset_ = 14.0f;
     float crosswalkDist_ = 165.0f;
     float crosswalkWidth_ = 18.0f;
+    float stopDist_ = 185.0f;
     float branchLength_ = 1400.0f;
     std::vector<BranchGeometry> branches_;
 };
